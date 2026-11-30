@@ -19,11 +19,13 @@ contextBridge.exposeInMainWorld('api', {
   openLetter: (id) => invoke('letters:open', { id }),
   cancelLetter: (id) => invoke('letters:cancel', { id }),
   reflectLetter: (id, text) => invoke('letters:reflect', { id, text }),
+  exportLetterPdf: (id) => invoke('letters:exportPdf', { id }),
 
   // 設定與雜項
   setConfig: (patch) => invoke('config:set', patch),
   openDataFolder: () => invoke('misc:openFolder'),
   backup: () => invoke('misc:backup'),
+  restoreBackup: () => invoke('misc:restore'),
   checkNow: () => invoke('misc:checkNow'),
   closeWindow: () => invoke('window:close'),
   setDirty: (dirty) => invoke('window:dirty', { dirty }),

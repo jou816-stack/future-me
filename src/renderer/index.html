@@ -22,10 +22,11 @@
     <!-- 首次設定 -->
     <section id="view-setup" class="view" hidden>
       <div class="card narrow">
-        <h1>Future Me</h1><p class="muted small" style="margin-top:-6px">寫給未來的自己</p>
+        <h1>Future Me <span class="ver-pill">V2</span></h1>
+        <p class="muted small" style="margin-top:-6px">寫給未來的自己</p>
         <p class="lead">
           這裡的每一封信都只存在這台電腦。<br />
-          設一組主密碼，所有信件都用它加密。<br />
+          設一組主密碼，所有信件與反思都用它加密。<br />
           <strong>忘記密碼，信就永遠打不開了。</strong>沒有後門，也沒有人能幫你救回來。
         </p>
         <form id="setup-form" class="form">
@@ -37,7 +38,7 @@
           </label>
           <label class="check"><input type="checkbox" id="setup-login" checked /> 登入電腦時自動開啟（信才會準時彈出）</label>
           <p id="setup-error" class="error" hidden></p>
-          <button type="submit" class="primary">開始</button>
+          <button type="submit" id="setup-submit" class="primary">開始</button>
         </form>
       </div>
     </section>
@@ -45,12 +46,20 @@
     <!-- 信箱 -->
     <section id="view-inbox" class="view" hidden>
       <header class="view-head">
-        <h1>信箱</h1>
-        <button id="inbox-compose" class="primary">寫一封新的信</button>
+        <div>
+          <h1>信箱</h1>
+        </div>
+        <div class="row">
+          <input type="search" id="inbox-search" class="inbox-search" placeholder="搜尋標題或引言…" hidden />
+          <button id="inbox-compose" class="primary">寫一封新的信</button>
+        </div>
       </header>
       <div id="inbox-empty" class="empty" hidden>
         <p>還沒有任何信。</p>
         <p class="muted">寫一封給一年後、三年後的自己吧。</p>
+      </div>
+      <div id="inbox-no-match" class="empty" hidden>
+        <p>沒有符合搜尋條件的信。</p>
       </div>
       <div id="inbox-sections"></div>
     </section>
@@ -78,12 +87,11 @@
             信的內容（加密，只有輸入主密碼才看得到）
             <textarea id="c-body" class="sheet" spellcheck="true" placeholder="親愛的未來的我，"></textarea>
           </label>
-          <div class="row end">
-            <span id="c-paper-name" class="muted small"></span>
-            <button type="button" id="c-paper-shuffle" class="link">換一張信紙</button>
+          <div class="row compose-footer">
+            <div id="c-paper-picker" class="paper-picker" role="radiogroup" aria-label="選擇信紙風格"></div>
             <span class="grow"></span>
             <span id="c-count" class="muted small"></span>
-            <button type="submit" class="primary">封存這封信</button>
+            <button type="submit" id="c-submit" class="primary">封存這封信</button>
           </div>
         </form>
         <aside class="compose-aside">
@@ -108,6 +116,7 @@
     <section id="view-open" class="view" hidden>
       <div class="letter">
         <div id="envelope" class="envelope">
+          <div class="wax-seal" aria-hidden="true">封</div>
           <p class="env-from">來自 <span id="o-created"></span> 的你</p>
           <h1 id="o-title" class="env-title"></h1>
           <p id="o-epigraph" class="env-epigraph"></p>
@@ -138,6 +147,7 @@
           <div id="o-actions" class="row end o-actions">
             <button id="o-delete" class="link danger-link">刪除這封信</button>
             <span class="grow"></span>
+            <button id="o-export-pdf" class="secondary">存成 PDF</button>
             <button id="o-reflect" class="secondary">寫下反思</button>
             <button id="o-done" class="secondary">收好</button>
           </div>
@@ -147,17 +157,20 @@
 
     <!-- 設定 -->
     <section id="view-settings" class="view" hidden>
-      <header class="view-head"><h1>設定</h1></header>
+      <header class="view-head">
+        <h1>設定 <span id="cfg-version" class="ver-pill"></span></h1>
+      </header>
       <div class="settings">
         <div class="card">
           <h2>排程</h2>
           <form id="cfg-form" class="form">
-            <label>寫信時預設的送達時刻<input type="time" id="cfg-default-time" /></label>
-            <label>未拆封的信，每天幾點再提醒一次<input type="time" id="cfg-nag-time" /></label>
-            <label>輸入密碼後幾分鐘自動上鎖<input type="number" id="cfg-autolock" min="1" max="240" /></label>
+            <label>寫信時預設的送達時刻<input type="time" id="cfg-default-time" required /></label>
+            <label>未拆封的信，每天幾點再提醒一次<input type="time" id="cfg-nag-time" required /></label>
+            <label>輸入密碼後幾分鐘自動上鎖<input type="number" id="cfg-autolock" min="1" max="240" required /></label>
             <label class="check"><input type="checkbox" id="cfg-login" /> 登入電腦時自動開啟</label>
             <p id="cfg-login-note" class="muted small" hidden>（開發模式下不會真的註冊登入項目，打包成 App 後才會生效）</p>
-            <button type="submit" class="secondary">儲存</button>
+            <p id="cfg-error" class="error" hidden></p>
+            <button type="submit" id="cfg-submit" class="secondary">儲存</button>
           </form>
         </div>
         <div class="card">
@@ -169,15 +182,16 @@
             <label>再輸入一次新密碼<input type="password" id="pw-new2" autocomplete="new-password" required minlength="6" /></label>
             <label>新的密碼提示<input type="text" id="pw-hint" required /></label>
             <p id="pw-error" class="error" hidden></p>
-            <button type="submit" class="secondary">更換主密碼（所有信件重新加密）</button>
+            <button type="submit" id="pw-submit" class="secondary">更換主密碼（所有信件與反思重新加密）</button>
           </form>
         </div>
         <div class="card">
-          <h2>資料</h2>
+          <h2>資料與備份</h2>
           <p class="muted small">信件存放在：<code id="cfg-dir"></code></p>
-          <p class="muted small">平常用 Time Machine 備份即可。要換電腦或另外留一份，按「備份整個信箱」存成 zip；到新電腦解壓縮成 <code>~/Future Me</code> 再打開 App，用同一組主密碼就能接著用。</p>
+          <p class="muted small">按「備份整個信箱」可將所有加密信件、反思與主密碼檔存成 ZIP；換電腦時可直接按「從備份還原…」一鍵恢復（還原前會自動保留一份目前資料的安全備份）。</p>
           <div class="row">
             <button id="cfg-backup" class="secondary">備份整個信箱…</button>
+            <button id="cfg-restore" class="secondary">從備份還原…</button>
             <button id="cfg-open-folder" class="secondary">打開資料夾</button>
             <button id="cfg-lock" class="secondary">現在上鎖</button>
             <button id="cfg-check" class="secondary">檢查到期的信</button>
@@ -196,7 +210,7 @@
       <p id="pw-modal-error" class="error" hidden></p>
       <div class="row end">
         <button type="button" id="pw-modal-cancel" class="secondary">取消</button>
-        <button type="submit" class="primary">開啟</button>
+        <button type="submit" id="pw-modal-submit" class="primary">開啟</button>
       </div>
     </form>
   </div>

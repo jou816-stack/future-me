@@ -14,7 +14,13 @@ const PLIST = path.join(os.homedir(), 'Library', 'LaunchAgents', `${LABEL}.plist
 const DOMAIN = `gui/${process.getuid()}`;
 
 function plistXml(exe, runAtLoad) {
-  const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  const esc = (s) =>
+    String(s)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&apos;');
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">

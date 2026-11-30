@@ -3,7 +3,8 @@
 //   config.json  設定
 //   vault.json   主密碼驗證（salt + canary + 提示）
 //   index.json   信封層（明文：日期、標題、引言、狀態）
-//   letters/<id>.sealed  正文密文
+//   letters/<id>.sealed             正文密文
+//   letters/<id>.reflection.sealed  反思密文
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
@@ -15,6 +16,14 @@ const DEFAULT_CONFIG = {
   autolock_minutes: 15,
   open_at_login: true,
 };
+
+const VALID_ID_RE = /^[a-zA-Z0-9_-]{4,64}$/;
+
+function assertValidId(id) {
+  if (typeof id !== 'string' || !VALID_ID_RE.test(id)) {
+    throw new Error('無效的信件編號');
+  }
+}
 
 class Store {
   constructor(dataDir) {
@@ -40,11 +49,15 @@ class Store {
     }
   }
 
-  _writeJson(p, obj) {
+  _writeAtomic(p, content) {
     this.ensureDirs();
-    const tmp = p + '.tmp';
-    fs.writeFileSync(tmp, JSON.stringify(obj, null, 2), { mode: 0o600 });
-    fs.renameSync(tmp, p); // 原子寫入，避免寫到一半當機把 index 弄壞
+    const tmp = `${p}.tmp.${process.pid}.${crypto.randomBytes(4).toString('hex')}`;
+    fs.writeFileSync(tmp, content, { mode: 0o600 });
+    fs.renameSync(tmp, p); // 原子替換，避免寫到一半當機毀損檔案
+  }
+
+  _writeJson(p, obj) {
+    this._writeAtomic(p, JSON.stringify(obj, null, 2));
   }
 
   // ---- config ----
@@ -89,24 +102,29 @@ class Store {
 
   // ---- 信紙（密文）----
   newId() {
-    return crypto.randomBytes(3).toString('hex');
+    this.ensureDirs();
+    for (let attempt = 0; attempt < 16; attempt++) {
+      const id = crypto.randomBytes(8).toString('hex');
+      if (!fs.existsSync(this.sealedPath(id)) && !this.getLetter(id)) return id;
+    }
+    throw new Error('無法產生唯一信件編號');
   }
   sealedPath(id) {
+    assertValidId(id);
     return path.join(this.lettersDir, `${id}.sealed`);
   }
   writeSealed(id, sealed) {
-    this.ensureDirs();
-    fs.writeFileSync(this.sealedPath(id), JSON.stringify(sealed), { mode: 0o600 });
+    this._writeAtomic(this.sealedPath(id), JSON.stringify(sealed));
   }
   readSealed(id) {
     return JSON.parse(fs.readFileSync(this.sealedPath(id), 'utf8'));
   }
   reflectionPath(id) {
+    assertValidId(id);
     return path.join(this.lettersDir, `${id}.reflection.sealed`);
   }
   writeReflection(id, sealed) {
-    this.ensureDirs();
-    fs.writeFileSync(this.reflectionPath(id), JSON.stringify(sealed), { mode: 0o600 });
+    this._writeAtomic(this.reflectionPath(id), JSON.stringify(sealed));
   }
   readReflection(id) {
     try {
@@ -117,6 +135,7 @@ class Store {
     }
   }
   removeSealed(id) {
+    assertValidId(id);
     try {
       fs.unlinkSync(this.reflectionPath(id));
     } catch (err) {
@@ -126,6 +145,48 @@ class Store {
       fs.unlinkSync(this.sealedPath(id));
     } catch (err) {
       if (err.code !== 'ENOENT') throw err;
+    }
+  }
+
+  // 更換主密碼時：一次把「信件正文＋反思」全部解密驗證、重新加密到暫存檔，全部驗證成功後再原子替換
+  reencryptAll(oldKey, newKey, newVault, decryptFn, encryptFn) {
+    const list = this.getIndex();
+    const staged = []; // { targetPath, tmpPath }
+    try {
+      for (const l of list) {
+        const bodyPlain = decryptFn(oldKey, this.readSealed(l.id));
+        const bodyNext = encryptFn(newKey, bodyPlain);
+        if (decryptFn(newKey, bodyNext) !== bodyPlain) throw new Error('重新加密驗證失敗');
+        const bodyTarget = this.sealedPath(l.id);
+        const bodyTmp = `${bodyTarget}.reenc.${process.pid}`;
+        fs.writeFileSync(bodyTmp, JSON.stringify(bodyNext), { mode: 0o600 });
+        staged.push({ targetPath: bodyTarget, tmpPath: bodyTmp });
+
+        const refSealed = this.readReflection(l.id);
+        if (refSealed) {
+          const refPlain = decryptFn(oldKey, refSealed);
+          const refNext = encryptFn(newKey, refPlain);
+          if (decryptFn(newKey, refNext) !== refPlain) throw new Error('反思重新加密驗證失敗');
+          const refTarget = this.reflectionPath(l.id);
+          const refTmp = `${refTarget}.reenc.${process.pid}`;
+          fs.writeFileSync(refTmp, JSON.stringify(refNext), { mode: 0o600 });
+          staged.push({ targetPath: refTarget, tmpPath: refTmp });
+        }
+      }
+
+      // 全部暫存檔寫入且驗證完成，依序原子替換
+      for (const item of staged) {
+        fs.renameSync(item.tmpPath, item.targetPath);
+      }
+      this.setVault(newVault);
+    } catch (err) {
+      // 清除殘留暫存檔
+      for (const item of staged) {
+        try {
+          if (fs.existsSync(item.tmpPath)) fs.unlinkSync(item.tmpPath);
+        } catch {}
+      }
+      throw err;
     }
   }
 
@@ -157,4 +218,4 @@ class Store {
   }
 }
 
-module.exports = { Store, DEFAULT_CONFIG };
+module.exports = { Store, DEFAULT_CONFIG, assertValidId };

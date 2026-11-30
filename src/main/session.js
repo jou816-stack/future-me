@@ -1,6 +1,6 @@
 'use strict';
 // 解鎖狀態：金鑰只存在這裡（主程序記憶體），逾時自動清除。
-const { unlock: vaultUnlock, wipe } = require('./crypto');
+const { unlock: vaultUnlock, unlockAsync: vaultUnlockAsync, wipe } = require('./crypto');
 
 class Session {
   constructor(store) {
@@ -14,20 +14,33 @@ class Session {
     return this.key !== null;
   }
 
+  setKey(newKey) {
+    if (this.timer) clearTimeout(this.timer);
+    if (this.key && this.key !== newKey) wipe(this.key);
+    this.key = newKey;
+    this.touch();
+  }
+
   unlock(passphrase) {
     const vault = this.store.getVault();
     if (!vault) throw new Error('尚未設定主密碼');
     const key = vaultUnlock(vault, passphrase); // 錯密碼會丟 WrongPassphraseError
-    this.lock();
-    this.key = key;
-    this.touch();
+    this.setKey(key);
+    return true;
+  }
+
+  async unlockAsync(passphrase) {
+    const vault = this.store.getVault();
+    if (!vault) throw new Error('尚未設定主密碼');
+    const key = await vaultUnlockAsync(vault, passphrase);
+    this.setKey(key);
     return true;
   }
 
   // 每次使用金鑰就延長逾時
   touch() {
     if (this.timer) clearTimeout(this.timer);
-    const minutes = Number(this.store.getConfig().autolock_minutes) || 15;
+    const minutes = Math.min(240, Math.max(1, Number(this.store.getConfig().autolock_minutes) || 15));
     this.timer = setTimeout(() => this.lock(), minutes * 60 * 1000);
   }
 

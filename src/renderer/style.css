@@ -24,6 +24,7 @@ code { font-family: ui-monospace, Menlo, monospace; font-size: 12px; background:
 .muted { color: var(--muted); }
 .small { font-size: 13px; }
 .error { color: var(--wax); font-size: 13px; margin: 0.4em 0; }
+.ver-pill { display: inline-block; font-family: var(--sans); font-size: 11px; font-weight: 600; letter-spacing: 0.06em; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; vertical-align: middle; margin-left: 6px; }
 
 /* nav */
 .nav { display: flex; gap: 4px; padding: 0 28px 10px; align-items: center; -webkit-app-region: drag; }
@@ -36,7 +37,7 @@ code { font-family: ui-monospace, Menlo, monospace; font-size: 12px; background:
 /* layout */
 #app { flex: 1; overflow: auto; padding: 8px 40px 40px; }
 .view { max-width: 920px; margin: 0 auto; }
-.view-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 20px; }
+.view-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; gap: 12px; flex-wrap: wrap; }
 .card { background: var(--paper-2); border: 1px solid var(--line); border-radius: 14px; padding: 24px 28px; margin-bottom: 18px; }
 .card.narrow { max-width: 480px; margin: 40px auto; }
 .lead { color: var(--ink-2); }
@@ -44,22 +45,22 @@ code { font-family: ui-monospace, Menlo, monospace; font-size: 12px; background:
 
 /* forms */
 .form label, .compose-main label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 14px; }
-input[type=text], input[type=password], input[type=datetime-local], input[type=time], input[type=number], textarea {
+input[type=text], input[type=password], input[type=datetime-local], input[type=time], input[type=number], input[type=search], textarea {
   display: block; width: 100%; margin-top: 4px; font: inherit; font-size: 15px; color: var(--ink);
   background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px; outline: none;
 }
 input:focus, textarea:focus { border-color: var(--ink-2); }
 label.check { display: flex; align-items: center; gap: 8px; color: var(--ink-2); }
 label.check input { margin: 0; }
-button { font: inherit; cursor: pointer; border-radius: 9px; padding: 9px 18px; border: 1px solid transparent; }
+button { font: inherit; cursor: pointer; border-radius: 9px; padding: 9px 18px; border: 1px solid transparent; transition: background 0.15s ease, border-color 0.15s ease, transform 0.15s ease; }
 button.primary { background: var(--ink); color: var(--paper); }
-button.primary:hover { background: #33424a; }
+button.primary:hover:not(:disabled) { background: #33424a; }
 button.secondary { background: transparent; border-color: var(--line); color: var(--ink); }
-button.secondary:hover { background: var(--paper-2); }
+button.secondary:hover:not(:disabled) { background: var(--paper-2); }
 button.danger { background: var(--wax); color: #fff; }
-button.danger:hover { background: var(--wax-2); }
+button.danger:hover:not(:disabled) { background: var(--wax-2); }
 button.link { background: none; border: none; padding: 4px 6px; color: var(--muted); font-size: 13px; }
-button.link:hover { color: var(--wax); }
+button.link:hover:not(:disabled) { color: var(--wax); }
 button:disabled { opacity: 0.5; cursor: default; }
 .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .row.end { justify-content: flex-end; }
@@ -78,9 +79,30 @@ button:disabled { opacity: 0.5; cursor: default; }
 .compose-aside summary { cursor: pointer; font-weight: 600; }
 .prompts { padding-left: 20px; margin: 8px 0 0; }
 .prompts li { margin-bottom: 8px; }
+.compose-footer { margin-top: 2px; }
+
+/* V2: 5 款信紙直選色票 */
+.paper-picker { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.paper-swatch {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 5px 10px; border-radius: 999px; font-size: 12px;
+  background: var(--paper-2); border: 1px solid var(--line); color: var(--ink-2);
+}
+.paper-swatch:hover { border-color: var(--ink-2); }
+.paper-swatch.active { border-color: var(--ink); background: #ece5d6; color: var(--ink); font-weight: 600; }
+.paper-swatch .dot { width: 12px; height: 12px; border-radius: 50%; border: 1px solid rgba(0,0,0,0.18); flex: none; }
+.dot-plain { background: #ffffff; }
+.dot-lined { background: linear-gradient(180deg, #fffdf6 55%, #bfd0e0 55%, #bfd0e0 68%, #fffdf6 68%); }
+.dot-night { background: radial-gradient(circle at 35% 35%, #8fb0dc, #1b2b44 70%); }
+.dot-sakura { background: radial-gradient(circle at 35% 35%, #f5b6c4, #fdeff1 70%); }
+.dot-vintage { background: linear-gradient(135deg, #f3e6cc, #d9c097); }
+.dot-ocean { background: radial-gradient(circle at 30% 25%, #e6f4fb, #7db9d8 75%); }
+.dot-washi { background: radial-gradient(circle at 35% 35%, #e2c583, #faf6ee 68%); }
+
 @media (max-width: 760px) { .compose-layout { grid-template-columns: 1fr; } }
 
 /* inbox */
+.inbox-search { width: 200px !important; margin-top: 0 !important; padding: 7px 12px !important; font-size: 13px !important; border-radius: 9px !important; background: rgba(251,248,242,0.9) !important; border-color: rgba(255,255,255,0.5) !important; }
 .section-title { font-size: 13px; letter-spacing: 0.08em; color: var(--muted); text-transform: uppercase; margin: 22px 0 10px; }
 .letter-card { display: flex; gap: 16px; align-items: center; background: var(--paper-2); border: 1px solid var(--line); border-radius: 12px; padding: 14px 18px; margin-bottom: 10px; }
 .letter-card.pending { border-color: var(--wax); box-shadow: 0 0 0 3px rgba(184, 74, 60, 0.08); }
@@ -93,14 +115,33 @@ button:disabled { opacity: 0.5; cursor: default; }
 .letter-card .meta { color: var(--muted); font-size: 12px; margin-top: 2px; }
 .letter-card .actions { display: flex; gap: 6px; flex: none; }
 
-/* open / letter */
+/* open / letter + V2 拆信儀式感 */
 .letter { max-width: 620px; margin: 10px auto; }
-.envelope { background: var(--paper-2); border: 1px solid var(--line); border-radius: 16px; padding: 44px 40px; text-align: center; }
+.envelope {
+  position: relative; background: var(--paper-2); border: 1px solid var(--line); border-radius: 16px;
+  padding: 44px 40px; text-align: center;
+  transition: opacity 0.42s ease, transform 0.42s ease;
+}
+.envelope.unsealing { opacity: 0; transform: translateY(-10px) scale(0.97); pointer-events: none; }
+.wax-seal {
+  width: 54px; height: 54px; margin: 0 auto 18px; border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #d46556, var(--wax) 65%, var(--wax-2));
+  color: #fbf4ea; font-family: var(--serif); font-size: 18px; font-weight: 600;
+  display: flex; align-items: center; justify-content: center;
+  box-shadow: 0 4px 14px rgba(156, 60, 48, 0.35), inset 0 1px 2px rgba(255,255,255,0.28);
+  transition: transform 0.35s ease, opacity 0.35s ease;
+}
+.envelope.unsealing .wax-seal { transform: scale(1.25) rotate(-14deg); opacity: 0; }
 .env-from { color: var(--muted); font-size: 14px; letter-spacing: 0.05em; }
 .env-title { font-size: 28px; margin: 6px 0 12px; }
 .env-epigraph { font-family: var(--serif); font-size: 18px; color: var(--ink-2); font-style: normal; margin-bottom: 24px; }
 .env-meta { color: var(--muted); font-size: 12px; margin-bottom: 24px; }
 .paper { border: 1px solid var(--line); border-radius: 4px; padding: 48px 52px; box-shadow: 0 8px 30px rgba(31, 42, 46, 0.08); }
+.paper.unfolding { animation: paperUnfold 0.55s cubic-bezier(0.22, 1, 0.36, 1); }
+@keyframes paperUnfold {
+  from { opacity: 0; transform: translateY(18px) scale(0.985); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
 .paper-date { color: var(--muted); font-size: 13px; }
 .paper-title { font-size: 22px; margin-bottom: 20px; }
 .paper-body { font-family: var(--serif); font-size: 17px; line-height: 2; white-space: pre-wrap; word-break: break-word; color: var(--ink); }
@@ -180,6 +221,48 @@ textarea.sheet-vintage { font-size: 18px; line-height: 36px; padding-top: 24px; 
 .paper.sheet-vintage .paper-body { font-family: "Kaiti TC", "BiauKai", "Songti TC", serif; font-size: 18px; line-height: 36px; }
 .paper.sheet-vintage .paper-sign { border-color: #cdb58a; }
 
+/* 海風晴空：柔和霧藍、天光與輕盈海波光影 */
+.sheet-ocean {
+  background-color: #eef6fb;
+  color: #1e3545;
+  border-color: #bdd5e6 !important;
+  background-image:
+    radial-gradient(ellipse 68% 42% at 18% 8%, rgba(255, 255, 255, 0.88), transparent 65%),
+    radial-gradient(ellipse 90% 28% at 50% 100%, rgba(122, 178, 212, 0.28), transparent 72%),
+    radial-gradient(ellipse 75% 22% at 24% 88%, rgba(154, 203, 230, 0.22), transparent 68%),
+    radial-gradient(ellipse 70% 20% at 80% 92%, rgba(130, 187, 218, 0.20), transparent 65%),
+    linear-gradient(180deg, #f6fbfe 0%, #ebf4fa 56%, #dfeef7 100%);
+  background-attachment: local;
+}
+.sheet-ocean::placeholder { color: rgba(30, 53, 69, 0.42); }
+.sheet-ocean:focus { border-color: #7eaec9 !important; }
+.paper.sheet-ocean .paper-date, .paper.sheet-ocean .paper-sign { color: #547287; border-color: #c3d9e8; }
+.paper.sheet-ocean .reflection { border-left-color: #4c82a3; background: rgba(76, 130, 163, 0.08); }
+
+/* 月光和紙：手作米白宣紙纖維、柔月光暈與淡金微塵 */
+.sheet-washi {
+  background-color: #faf6ee;
+  color: #2d2822;
+  border-color: #dfd3bc !important;
+  background-image:
+    radial-gradient(circle, rgba(206, 172, 102, 0.55) 1.0px, transparent 1.9px),
+    radial-gradient(circle, rgba(214, 184, 118, 0.40) 0.8px, transparent 1.6px),
+    radial-gradient(ellipse 65% 45% at 82% 10%, rgba(255, 251, 238, 0.85), transparent 65%),
+    repeating-linear-gradient(12deg, transparent 0, transparent 22px, rgba(168, 146, 108, 0.045) 22px, rgba(168, 146, 108, 0.045) 23px),
+    repeating-linear-gradient(-78deg, transparent 0, transparent 28px, rgba(156, 134, 96, 0.035) 28px, rgba(156, 134, 96, 0.035) 29px),
+    linear-gradient(180deg, #fcf9f2 0%, #f7f1e4 100%);
+  background-size: 170px 170px, 115px 115px, 100% 100%, 100% 100%, 100% 100%, 100% 100%;
+  background-position: 24px 16px, 72px 58px, 0 0, 0 0, 0 0, 0 0;
+  background-attachment: local;
+}
+.sheet-washi::placeholder { color: rgba(45, 40, 34, 0.40); }
+.sheet-washi:focus { border-color: #bfa678 !important; }
+.paper.sheet-washi {
+  box-shadow: 0 8px 30px rgba(62, 48, 28, 0.08), inset 0 0 0 9px rgba(206, 176, 118, 0.10);
+}
+.paper.sheet-washi .paper-date, .paper.sheet-washi .paper-sign { color: #7e725f; border-color: #e2d6be; }
+.paper.sheet-washi .reflection { border-left-color: #b89552; background: rgba(184, 149, 82, 0.08); }
+
 .paper-tag { display: inline-block; font-size: 11px; letter-spacing: 0.08em; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; margin-left: 8px; vertical-align: middle; }
 
 /* ===== 反思 ===== */
@@ -194,3 +277,12 @@ textarea.sheet-vintage { font-size: 18px; line-height: 36px; padding-top: 24px; 
 .paper.sheet-night .reflection-edit textarea { background: #24374f; color: #eef2f7; border-color: #3b5273; }
 .paper.sheet-night .danger-link, .paper.sheet-night .o-actions .secondary { color: #eef2f7; border-color: #3b5273; }
 .paper.sheet-night .o-actions .secondary:hover { background: rgba(255,255,255,0.08); }
+
+/* ===== V2: 匯出 PDF / 列印樣式 ===== */
+@media print {
+  html, body { background: #fff !important; height: auto; }
+  .titlebar, .nav, .o-actions, .reflection-edit, .toast, .modal { display: none !important; }
+  #app { padding: 0; overflow: visible; }
+  .letter { max-width: 100%; margin: 0; }
+  .paper { box-shadow: none; border-radius: 0; padding: 36px 40px; }
+}
