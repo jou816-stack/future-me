@@ -571,9 +571,21 @@ $('#o-delete').addEventListener('click', async () => {
 });
 
 // ---------- 設定 ----------
-function renderSettings() {
+async function renderSettings() {
+  await refreshState();
   const c = state.config;
   $('#cfg-version').textContent = state.version ? `v${state.version}` : 'V2';
+  const alarmEl = $('#cfg-alarm-status');
+  if (alarmEl) {
+    const a = state.alarmStatus;
+    if (!a || !a.supported) {
+      alarmEl.textContent = '系統鬧鐘狀態：已支援零輪詢喚醒（打包成 macOS App 後自動啟用；關掉 App 也不佔記憶體、不輪詢時間）。';
+    } else if (a.armed) {
+      alarmEl.textContent = `系統鬧鐘狀態：已啟用（目前已為待送信件預約 ${a.count} 個精準系統鬧鐘；可安心 Cmd+Q 關掉 App，時間到了會自動喚醒彈信）。`;
+    } else {
+      alarmEl.textContent = '系統鬧鐘狀態：目前沒有在途或待拆信件，系統零排程、零背景負擔。';
+    }
+  }
   $('#cfg-default-time').value = c.deliver_default_time;
   $('#cfg-nag-time').value = c.nag_time;
   $('#cfg-autolock').value = c.autolock_minutes;

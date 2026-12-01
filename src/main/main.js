@@ -7,6 +7,7 @@ const { Scheduler } = require('./scheduler');
 const ipc = require('./ipc');
 const logger = require('./log');
 const watchdog = require('./watchdog');
+const alarm = require('./alarm');
 const { log } = logger;
 
 app.setName('Future Me');
@@ -14,7 +15,8 @@ logger.init(app.getPath('logs'));
 process.on('uncaughtException', (err) => log('uncaughtException', String(err && err.stack ? err.stack : err)));
 process.on('unhandledRejection', (err) => log('unhandledRejection', String(err && err.stack ? err.stack : err)));
 
-const USE_WATCHDOG = app.isPackaged && !process.env.FUTURE_LETTER_DATA_DIR;
+const USE_SYSTEM_ALARM = app.isPackaged && !process.env.FUTURE_LETTER_DATA_DIR && process.platform === 'darwin';
+const isAlarmWake = process.argv.includes('--alarm-wake');
 
 const store = new Store();
 const session = new Session(store);
@@ -22,10 +24,36 @@ let mainWindow = null;
 let tray = null;
 const deliveryWindows = new Map(); // id -> BrowserWindow
 let quitting = false;
+let lastAlarmStatus = { supported: USE_SYSTEM_ALARM, armed: false, count: 0, sealedCount: 0, hasDelivered: false };
 
 const RENDERER = path.join(__dirname, '..', 'renderer', 'index.html');
 const PRELOAD = path.join(__dirname, '..', 'preload.js');
 const ASSETS = path.join(__dirname, '..', '..', 'assets');
+
+function syncSystemAlarm() {
+  const summary = alarm.buildCalendarIntervals(store.getIndex(), store.getConfig());
+  if (!USE_SYSTEM_ALARM) {
+    lastAlarmStatus = {
+      supported: false,
+      armed: false,
+      count: summary.intervals.length,
+      sealedCount: summary.sealedCount,
+      hasDelivered: summary.hasDelivered,
+    };
+    return lastAlarmStatus;
+  }
+  const res = alarm.sync({
+    store,
+    appPath: alarm.resolveAppBundlePath(process.execPath),
+    supportDir: app.getPath('userData'),
+  });
+  lastAlarmStatus = { supported: true, ...res };
+  return lastAlarmStatus;
+}
+
+function getAlarmStatus() {
+  return lastAlarmStatus;
+}
 
 function baseWindowOptions(extra) {
   return {
@@ -158,22 +186,19 @@ const scheduler = new Scheduler(store, {
   onChange() {
     windows.broadcast('letters:changed');
     windows.refreshBadge();
+    syncSystemAlarm();
   },
 });
 
-function confirmQuit() {
-  const r = dialog.showMessageBoxSync({
-    type: 'warning',
-    buttons: ['取消', '結束'],
-    defaultId: 0,
-    cancelId: 0,
-    message: '確定要結束 Future Me？',
-    detail: '結束後，到期的信不會準時彈出，要等下次登入或重新打開 App 才會補送。\n平常關掉視窗就好，App 會留在選單列繼續等信。',
-  });
-  if (r !== 1) return;
+function quitCleanly() {
+  if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isDirty) {
+    if (!confirmDiscard(mainWindow)) return;
+    mainWindow.isDirty = false;
+  }
   quitting = true;
-  log('quit: user confirmed');
-  if (USE_WATCHDOG && watchdog.isUnderLaunchd()) watchdog.stop(); // 會結束自己
+  log('quit: clean exit (system alarm stays armed)');
+  syncSystemAlarm();
+  session.lock();
   app.quit();
 }
 
@@ -189,7 +214,7 @@ function createTray() {
     { label: '現在檢查有沒有到期的信', click: () => scheduler.check() },
     { label: '上鎖（清除記憶中的金鑰）', click: () => session.lock() },
     { type: 'separator' },
-    { label: '結束（結束後信件不會準時彈出）', click: () => confirmQuit() },
+    { label: '結束 Future Me（系統鬧鐘仍會準時喚醒）', click: () => quitCleanly() },
   ]);
   tray.setContextMenu(menu);
   tray.on('click', () => showMain());
@@ -208,7 +233,7 @@ function buildAppMenu() {
         { role: 'hideOthers' },
         { role: 'unhide' },
         { type: 'separator' },
-        { label: '結束 Future Me', accelerator: 'Cmd+Q', click: () => confirmQuit() },
+        { label: '結束 Future Me', accelerator: 'Cmd+Q', click: () => quitCleanly() },
       ],
     },
     {
@@ -233,54 +258,66 @@ const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
   app.quit();
 } else {
-  app.on('second-instance', () => showMain());
+  app.on('second-instance', (_event, argv) => {
+    if (Array.isArray(argv) && argv.includes('--alarm-wake')) {
+      scheduler.check();
+      return;
+    }
+    showMain();
+  });
 
   app.whenReady().then(() => {
-    log('ready', { version: app.getVersion(), packaged: app.isPackaged, launchd: watchdog.isUnderLaunchd(), exe: process.execPath });
-    if (USE_WATCHDOG) {
-      const handedOff = watchdog.ensure({
-        runAtLoad: store.getConfig().open_at_login !== false,
-        releaseLock: () => app.releaseSingleInstanceLock(),
-      });
-      if (handedOff) {
-        app.exit(0);
-        return;
-      }
-    }
+    log('ready', {
+      version: app.getVersion(),
+      packaged: app.isPackaged,
+      alarmWake: isAlarmWake,
+      exe: process.execPath,
+    });
     store.ensureDirs();
+
+    // 同步使用者「登入時常駐」設定：預設關閉，若關閉會一併清理舊版常駐 LaunchAgent
+    if (USE_SYSTEM_ALARM) {
+      watchdog.setRunAtLoad(!!store.getConfig().open_at_login);
+    }
+
     buildAppMenu();
     createTray();
-    ipc.register({ store, session, scheduler, windows });
-    createMainWindow();
-    scheduler.start(); // 啟動時立刻檢查一次 → 關機期間錯過的信會補送
-    // 已送達但還沒拆的信（例如 App 重啟前彈出過、還沒讀）→ 重新彈出來
-    for (const l of store.getIndex()) if (l.status === 'delivered') showDelivery(l);
+    ipc.register({ store, session, scheduler, windows, syncAlarm: syncSystemAlarm, getAlarmStatus });
+
+    scheduler.start(); // 啟動時立刻檢查一次並設定單一精準計時器（零輪詢）
+
+    // 已送達但還沒拆的信（包含剛由系統鬧鐘喚醒送達的）→ 彈出火漆信封
+    const deliveredLetters = store.getIndex().filter((l) => l.status === 'delivered');
+    for (const l of deliveredLetters) showDelivery(l);
+
+    // 若是由系統鬧鐘自動喚醒且已有信封彈出，只顯示信封不額外跳出主信箱視窗打擾
+    if (!isAlarmWake || deliveredLetters.length === 0) {
+      createMainWindow();
+    }
+
+    syncSystemAlarm();
     windows.refreshBadge();
     powerMonitor.on('resume', () => scheduler.check());
     powerMonitor.on('unlock-screen', () => scheduler.check());
-  });
-
-  app.on('activate', () => showMain());
-
-  // macOS：關掉所有視窗不結束，繼續在背景等信到期
-  app.on('window-all-closed', () => {});
-
-  // 登出、關機、重新開機：系統會先發這個通知，這時放行、不跳確認
-  app.whenReady().then(() => {
     powerMonitor.on('shutdown', () => {
       log('quit: system shutdown/logout');
       quitting = true;
     });
   });
 
+  app.on('activate', () => showMain());
+
+  // macOS：按紅叉關掉視窗留在選單列；若想徹底釋放記憶體可隨時 Cmd+Q 結束，系統鬧鐘仍會準時喚醒
+  app.on('window-all-closed', () => {});
+
   app.on('before-quit', (e) => {
-    if (!quitting) {
-      // 從 Dock「結束」或其他途徑來的退出要求 → 先問
+    if (!quitting && mainWindow && !mainWindow.isDestroyed() && mainWindow.isDirty) {
       e.preventDefault();
-      log('quit: intercepted, asking user');
-      confirmQuit();
+      quitCleanly();
       return;
     }
+    quitting = true;
+    syncSystemAlarm();
     session.lock();
   });
 }

@@ -36,7 +36,8 @@
             密碼提示（必填，會以明文顯示）
             <input type="text" id="setup-hint" placeholder="例如：老家門牌 + 阿嬤的名字。不要寫「生日」。" required />
           </label>
-          <label class="check"><input type="checkbox" id="setup-login" checked /> 登入電腦時自動開啟（信才會準時彈出）</label>
+          <label class="check"><input type="checkbox" id="setup-login" /> 登入電腦時在右上角選單列常駐（選填；即使關掉 App，系統鬧鐘仍會準時喚醒）</label>
+          <p class="muted small">平常可安心按 Cmd+Q 關掉 App（0 記憶體、不輪詢時間），送達時間一到 macOS 會自動喚醒彈出信封。</p>
           <p id="setup-error" class="error" hidden></p>
           <button type="submit" id="setup-submit" class="primary">開始</button>
         </form>
@@ -162,13 +163,14 @@
       </header>
       <div class="settings">
         <div class="card">
-          <h2>排程</h2>
+          <h2>排程與零輪詢系統鬧鐘</h2>
+          <p id="cfg-alarm-status" class="muted small"></p>
           <form id="cfg-form" class="form">
             <label>寫信時預設的送達時刻<input type="time" id="cfg-default-time" required /></label>
             <label>未拆封的信，每天幾點再提醒一次<input type="time" id="cfg-nag-time" required /></label>
             <label>輸入密碼後幾分鐘自動上鎖<input type="number" id="cfg-autolock" min="1" max="240" required /></label>
-            <label class="check"><input type="checkbox" id="cfg-login" /> 登入電腦時自動開啟</label>
-            <p id="cfg-login-note" class="muted small" hidden>（開發模式下不會真的註冊登入項目，打包成 App 後才會生效）</p>
+            <label class="check"><input type="checkbox" id="cfg-login" /> 登入電腦時自動在選單列常駐（選填；不勾選時關掉 App 仍會由系統鬧鐘準時喚醒）</label>
+            <p id="cfg-login-note" class="muted small" hidden>（開發模式下不會真的註冊系統鬧鐘與登入項目，打包成 App 後才會生效）</p>
             <p id="cfg-error" class="error" hidden></p>
             <button type="submit" id="cfg-submit" class="secondary">儲存</button>
           </form>

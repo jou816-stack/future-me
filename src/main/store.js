@@ -14,7 +14,7 @@ const DEFAULT_CONFIG = {
   deliver_default_time: '09:00',
   nag_time: '09:00',
   autolock_minutes: 15,
-  open_at_login: true,
+  open_at_login: false,
 };
 
 const VALID_ID_RE = /^[a-zA-Z0-9_-]{4,64}$/;

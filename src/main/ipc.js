@@ -27,7 +27,11 @@ function findVaultRoot(extractDir) {
   return null;
 }
 
-function register({ store, session, scheduler, windows }) {
+function register({ store, session, scheduler, windows, syncAlarm, getAlarmStatus }) {
+  const refreshSchedules = () => {
+    if (scheduler && typeof scheduler.refresh === 'function') scheduler.refresh();
+    if (typeof syncAlarm === 'function') syncAlarm();
+  };
   const handle = (channel, fn) =>
     ipcMain.handle(channel, async (event, payload) => {
       try {
@@ -48,6 +52,7 @@ function register({ store, session, scheduler, windows }) {
       dataDir: store.dir,
       isPackaged: app.isPackaged,
       version: app.getVersion(),
+      alarmStatus: typeof getAlarmStatus === 'function' ? getAlarmStatus() : null,
     };
   });
 
@@ -108,6 +113,7 @@ function register({ store, session, scheduler, windows }) {
     const entry = store.addLetter({ title, epigraph, deliver_at: when.toISOString(), paper: paperId }, sealed);
     windows.broadcast('letters:changed');
     windows.refreshBadge();
+    refreshSchedules();
     return entry;
   });
 
@@ -122,6 +128,7 @@ function register({ store, session, scheduler, windows }) {
       store.updateLetter(id, { status: 'opened', opened_at: new Date().toISOString() });
       windows.broadcast('letters:changed');
       windows.refreshBadge();
+      refreshSchedules();
     }
     const reflectionSealed = store.readReflection(id);
     const reflection = reflectionSealed ? decrypt(key, reflectionSealed) : '';
@@ -148,6 +155,7 @@ function register({ store, session, scheduler, windows }) {
     store.removeLetter(id);
     windows.broadcast('letters:changed');
     windows.refreshBadge();
+    refreshSchedules();
     return true;
   });
 
@@ -182,6 +190,7 @@ function register({ store, session, scheduler, windows }) {
     const next = store.setConfig(clean);
     if ('autolock_minutes' in clean && session.isUnlocked()) session.touch();
     if ('open_at_login' in clean && app.isPackaged) watchdog.setRunAtLoad(!!clean.open_at_login);
+    if ('nag_time' in clean) refreshSchedules();
     return next;
   });
 
@@ -277,6 +286,7 @@ function register({ store, session, scheduler, windows }) {
       windows.broadcast('letters:changed');
       windows.refreshBadge();
       scheduler.check();
+      refreshSchedules();
       return { restoredCount: indexList.length, safetyBackup };
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
