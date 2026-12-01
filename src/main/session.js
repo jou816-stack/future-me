@@ -1,6 +1,6 @@
 'use strict';
 // 解鎖狀態：金鑰只存在這裡（主程序記憶體），逾時自動清除。
-const { unlock: vaultUnlock, unlockAsync: vaultUnlockAsync, wipe } = require('./crypto');
+const { unlock: vaultUnlock, unlockAsync: vaultUnlockAsync, attachSealKeyPair, wipe } = require('./crypto');
 
 class Session {
   constructor(store) {
@@ -21,10 +21,19 @@ class Session {
     this.touch();
   }
 
+  // 舊版 V1/V2.0 首次解鎖時自動補上 X25519 公私鑰，之後封存永遠免輸密碼
+  _ensureSealKeyPair(vault, key) {
+    if (vault && (!vault.sealPublicKey || !vault.sealedPrivateKey)) {
+      const upgraded = attachSealKeyPair(vault, key);
+      this.store.setVault(upgraded);
+    }
+  }
+
   unlock(passphrase) {
     const vault = this.store.getVault();
     if (!vault) throw new Error('尚未設定主密碼');
     const key = vaultUnlock(vault, passphrase); // 錯密碼會丟 WrongPassphraseError
+    this._ensureSealKeyPair(vault, key);
     this.setKey(key);
     return true;
   }
@@ -33,6 +42,7 @@ class Session {
     const vault = this.store.getVault();
     if (!vault) throw new Error('尚未設定主密碼');
     const key = await vaultUnlockAsync(vault, passphrase);
+    this._ensureSealKeyPair(vault, key);
     this.setKey(key);
     return true;
   }

@@ -1,8 +1,8 @@
 {
   "name": "future-me",
   "productName": "Future Me",
-  "version": "2.1.0",
-  "description": "寫信給未來的自己（V2）。7 款專屬信紙、本地 AES-256 加密、零輪詢系統鬧鐘自動喚醒。",
+  "version": "2.2.0",
+  "description": "寫信給未來的自己（V2）。7 款專屬信紙、封存免輸密碼（X25519 + AES-256 本地加密）、零輪詢系統鬧鐘自動喚醒。",
   "main": "src/main/main.js",
   "private": true,
   "scripts": {

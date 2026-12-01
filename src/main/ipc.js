@@ -4,7 +4,16 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { createVaultAsync, unlockAsync, encrypt, decrypt, wipe, WrongPassphraseError } = require('./crypto');
+const {
+  createVaultAsync,
+  unlockAsync,
+  encrypt,
+  decrypt,
+  sealWithPublicKey,
+  unsealLetter,
+  wipe,
+  WrongPassphraseError,
+} = require('./crypto');
 const { validateConfigPatch, sanitizeFilename } = require('./validate');
 const watchdog = require('./watchdog');
 
@@ -87,8 +96,12 @@ function register({ store, session, scheduler, windows, syncAlarm, getAlarmStatu
     try {
       const created = await createVaultAsync(newPassphrase, hint.trim());
       newKey = created.key;
-      // 一次將「信件正文＋所有反思檔」解密驗證並原子重新加密
-      store.reencryptAll(oldKey, newKey, created.vault, decrypt, encrypt);
+      // 一次將「信件正文（V1 對稱＋V2 公鑰封存）＋所有反思檔」解密驗證並原子重新加密
+      store.reencryptAll(oldKey, newKey, created.vault, decrypt, encrypt, {
+        oldVault: currentVault,
+        unsealFn: unsealLetter,
+        sealFn: sealWithPublicKey,
+      });
       session.setKey(newKey);
       newKey = null; // 交由 session 管理
       return true;
@@ -103,12 +116,27 @@ function register({ store, session, scheduler, windows, syncAlarm, getAlarmStatu
   handle('letters:list', () => store.getIndex());
 
   handle('letters:seal', ({ title, epigraph, deliver_at, body, paper }) => {
-    const key = session.requireKey();
+    const vault = store.getVault();
+    if (!vault) throw new Error('尚未設定主密碼');
     if (!body || !body.trim()) throw new Error('信的內容是空的');
     const when = new Date(deliver_at);
     if (Number.isNaN(when.getTime())) throw new Error('送達時間格式不對');
     if (when <= new Date()) throw new Error('送達時間必須在未來');
-    const sealed = encrypt(key, body);
+
+    // 免密碼封存：只要 vault 已有公鑰（新信箱或已升級信箱），直接用公鑰上鎖，不需輸入主密碼！
+    // 僅限從 V1/V2.0 剛升級且從未解鎖過的舊信箱，會請使用者驗證一次主密碼並自動補上公私鑰，之後永遠免輸入。
+    let sealed;
+    if (vault.sealPublicKey) {
+      sealed = sealWithPublicKey(vault.sealPublicKey, body);
+    } else {
+      const key = session.requireKey();
+      const refreshedVault = store.getVault();
+      sealed =
+        refreshedVault && refreshedVault.sealPublicKey
+          ? sealWithPublicKey(refreshedVault.sealPublicKey, body)
+          : encrypt(key, body);
+    }
+
     const paperId = typeof paper === 'string' && /^[a-z]{1,20}$/.test(paper) ? paper : 'plain';
     const entry = store.addLetter({ title, epigraph, deliver_at: when.toISOString(), paper: paperId }, sealed);
     windows.broadcast('letters:changed');
@@ -122,7 +150,7 @@ function register({ store, session, scheduler, windows, syncAlarm, getAlarmStatu
     const letter = store.getLetter(id);
     if (!letter) throw new Error('找不到這封信');
     if (letter.status === 'sealed') throw new Error('這封信還沒到送達時間');
-    const body = decrypt(key, store.readSealed(id));
+    const body = unsealLetter(key, store.getVault(), store.readSealed(id));
     windows.unpin(id);
     if (letter.status !== 'opened') {
       store.updateLetter(id, { status: 'opened', opened_at: new Date().toISOString() });

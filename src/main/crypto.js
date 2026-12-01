@@ -1,5 +1,9 @@
 'use strict';
-// 加密核心：scrypt 派生金鑰 + AES-256-GCM
+// 加密核心：
+//  - 主密碼驗證：scrypt 派生金鑰 + AES-256-GCM
+//  - 寫信免密碼封存：X25519 臨時金鑰協商（ECDH）+ HKDF-SHA256 + AES-256-GCM
+//    （公鑰明文存於 vault.json，任何人只靠公鑰即可上鎖封存；私鑰由主密碼加密保護，唯獨輸入主密碼才能拆封閱讀）
+//  - 100% 向下相容 V1 / V2.0 對稱加密信件與反思檔
 // 全部使用 Node 內建 crypto，不依賴任何外部指令或套件。
 const crypto = require('crypto');
 
@@ -7,6 +11,7 @@ const CANARY_TEXT = 'future-letter-ok';
 const KDF_PARAMS = { N: 2 ** 17, r: 8, p: 1, maxmem: 256 * 1024 * 1024 };
 const KEY_LEN = 32;
 const IV_LEN = 12;
+const SEAL_INFO = Buffer.from('future-me-seal-v2', 'utf8');
 
 class WrongPassphraseError extends Error {
   constructor() {
@@ -59,11 +64,91 @@ function decrypt(key, sealed) {
   }
 }
 
+// 產生 X25519 公私鑰對：公鑰明文放 vault.json 供免密碼封存；私鑰用主密碼金鑰加密存放
+function attachSealKeyPair(vault, key) {
+  if (vault && vault.sealPublicKey && vault.sealedPrivateKey) return vault;
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('x25519', {
+    publicKeyEncoding: { type: 'spki', format: 'der' },
+    privateKeyEncoding: { type: 'pkcs8', format: 'der' },
+  });
+  try {
+    const sealedPrivateKey = encrypt(key, privateKey.toString('base64'));
+    return {
+      ...vault,
+      version: 2,
+      sealPublicKey: publicKey.toString('base64'),
+      sealedPrivateKey,
+    };
+  } finally {
+    wipe(privateKey);
+  }
+}
+
+// 免密碼封存：僅使用 vault.sealPublicKey（X25519 一次性金鑰協商 + HKDF-SHA256 + AES-256-GCM）
+function sealWithPublicKey(publicKeyB64, plaintext) {
+  const recipientPub = crypto.createPublicKey({
+    key: Buffer.from(publicKeyB64, 'base64'),
+    format: 'der',
+    type: 'spki',
+  });
+  const eph = crypto.generateKeyPairSync('x25519');
+  const epkDer = eph.publicKey.export({ type: 'spki', format: 'der' });
+  let shared = null;
+  let oneTimeKey = null;
+  try {
+    shared = crypto.diffieHellman({ privateKey: eph.privateKey, publicKey: recipientPub });
+    oneTimeKey = Buffer.from(crypto.hkdfSync('sha256', shared, epkDer, SEAL_INFO, KEY_LEN));
+    const enc = encrypt(oneTimeKey, plaintext);
+    return {
+      v: 2,
+      alg: 'x25519-aes-256-gcm',
+      epk: epkDer.toString('base64'),
+      iv: enc.iv,
+      tag: enc.tag,
+      data: enc.data,
+    };
+  } finally {
+    wipe(shared);
+    wipe(oneTimeKey);
+  }
+}
+
+// 拆封解密：自動相容 V1/V2.0 對稱密文 與 V2.2+ 非對稱公鑰封存密文
+function unsealLetter(masterKey, vault, sealed) {
+  if (!sealed || sealed.v !== 2) {
+    return decrypt(masterKey, sealed);
+  }
+  if (!vault || !vault.sealedPrivateKey) {
+    throw new WrongPassphraseError();
+  }
+  let privDer = null;
+  let shared = null;
+  let oneTimeKey = null;
+  try {
+    const privB64 = decrypt(masterKey, vault.sealedPrivateKey);
+    privDer = Buffer.from(privB64, 'base64');
+    const recipientPriv = crypto.createPrivateKey({ key: privDer, format: 'der', type: 'pkcs8' });
+    const epkDer = Buffer.from(sealed.epk, 'base64');
+    const ephPub = crypto.createPublicKey({ key: epkDer, format: 'der', type: 'spki' });
+    shared = crypto.diffieHellman({ privateKey: recipientPriv, publicKey: ephPub });
+    oneTimeKey = Buffer.from(crypto.hkdfSync('sha256', shared, epkDer, SEAL_INFO, KEY_LEN));
+    return decrypt(oneTimeKey, sealed);
+  } catch (err) {
+    if (err instanceof WrongPassphraseError) throw err;
+    throw new WrongPassphraseError();
+  } finally {
+    wipe(privDer);
+    wipe(shared);
+    wipe(oneTimeKey);
+  }
+}
+
 function buildVaultObject(salt, key, hint, params = KDF_PARAMS) {
   const kdf = resolveKdfParams(params);
   const canary = encrypt(key, CANARY_TEXT);
+  const base = { version: 2, kdf: 'scrypt', salt, N: kdf.N, r: kdf.r, p: kdf.p, canary, hint };
   return {
-    vault: { version: 1, kdf: 'scrypt', salt, N: kdf.N, r: kdf.r, p: kdf.p, canary, hint },
+    vault: attachSealKeyPair(base, key),
     key,
   };
 }
@@ -113,6 +198,9 @@ function wipe(buf) {
 module.exports = {
   createVault,
   createVaultAsync,
+  attachSealKeyPair,
+  sealWithPublicKey,
+  unsealLetter,
   unlock,
   unlockAsync,
   deriveKey,

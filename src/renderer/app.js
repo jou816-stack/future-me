@@ -405,7 +405,19 @@ $('#compose-form').addEventListener('submit', async (e) => {
   const payload = { title: $('#c-title').value.trim(), epigraph: $('#c-epigraph').value.trim(), deliver_at: when.toISOString(), body, paper: currentPaper };
   await withBusy($('#c-submit'), '加密封存中…', async () => {
     try {
-      const entry = await withUnlock(() => call(() => api.sealLetter(payload)));
+      // 免密碼封存：直接用公鑰加密封存（只有從舊版剛升級、從未解鎖過時才需驗證一次主密碼）
+      let entry;
+      try {
+        entry = await call(() => api.sealLetter(payload));
+      } catch (err) {
+        if (err.code === 'LOCKED') {
+          const ok = await askPassphrase('首次啟用「封存免輸密碼」，請先驗證一次主密碼');
+          if (!ok) return;
+          entry = await call(() => api.sealLetter(payload));
+        } else {
+          throw err;
+        }
+      }
       if (!entry) return;
       $('#c-body').value = '';
       $('#c-title').value = '';

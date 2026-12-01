@@ -148,15 +148,21 @@ class Store {
     }
   }
 
-  // 更換主密碼時：一次把「信件正文＋反思」全部解密驗證、重新加密到暫存檔，全部驗證成功後再原子替換
-  reencryptAll(oldKey, newKey, newVault, decryptFn, encryptFn) {
+  // 更換主密碼時：一次把「信件正文（含 V1 對稱與 V2 公鑰封存）＋反思」全部解密驗證、重新加密到暫存檔，全部驗證成功後再原子替換
+  reencryptAll(oldKey, newKey, newVault, decryptFn, encryptFn, opts = {}) {
+    const { oldVault = null, unsealFn = null, sealFn = null } = opts;
+    const decLetter = (sealed) => (unsealFn ? unsealFn(oldKey, oldVault, sealed) : decryptFn(oldKey, sealed));
+    const encLetter = (plain) =>
+      sealFn && newVault && newVault.sealPublicKey ? sealFn(newVault.sealPublicKey, plain) : encryptFn(newKey, plain);
+    const verifyLetter = (sealed) => (unsealFn ? unsealFn(newKey, newVault, sealed) : decryptFn(newKey, sealed));
+
     const list = this.getIndex();
     const staged = []; // { targetPath, tmpPath }
     try {
       for (const l of list) {
-        const bodyPlain = decryptFn(oldKey, this.readSealed(l.id));
-        const bodyNext = encryptFn(newKey, bodyPlain);
-        if (decryptFn(newKey, bodyNext) !== bodyPlain) throw new Error('重新加密驗證失敗');
+        const bodyPlain = decLetter(this.readSealed(l.id));
+        const bodyNext = encLetter(bodyPlain);
+        if (verifyLetter(bodyNext) !== bodyPlain) throw new Error('重新加密驗證失敗');
         const bodyTarget = this.sealedPath(l.id);
         const bodyTmp = `${bodyTarget}.reenc.${process.pid}`;
         fs.writeFileSync(bodyTmp, JSON.stringify(bodyNext), { mode: 0o600 });

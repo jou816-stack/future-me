@@ -6,6 +6,9 @@ const path = require('path');
 const {
   createVault,
   createVaultAsync,
+  attachSealKeyPair,
+  sealWithPublicKey,
+  unsealLetter,
   unlock,
   unlockAsync,
   encrypt,
@@ -13,6 +16,7 @@ const {
   wipe,
   WrongPassphraseError,
 } = require('../src/main/crypto');
+const { Session } = require('../src/main/session');
 const { Store, assertValidId } = require('../src/main/store');
 const { validateConfigPatch } = require('../src/main/validate');
 
@@ -120,7 +124,91 @@ async function main() {
     assert.strictEqual(d2.getDate(), 29);
   }
 
-  console.log('v2 security, re-encryption & validation: all tests passed');
+  // 6. 驗證「封存免輸密碼」：X25519 公鑰封存 + 鎖定狀態封存 + 舊版 V1 自動升級 + 更換密碼混合重加密
+  {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'future-me-v2-pubseal-'));
+    const store = new Store(dir);
+    store.ensureDirs();
+
+    // (a) 模擬舊版 V1 vault（沒有 sealPublicKey / sealedPrivateKey）與一封舊版對稱加密信
+    const baseCreated = await createVaultAsync('legacy-pass-1', '舊版提示', { N: 2 ** 14, r: 8, p: 1 });
+    const legacyVault = { ...baseCreated.vault };
+    delete legacyVault.sealPublicKey;
+    delete legacyVault.sealedPrivateKey;
+    legacyVault.version = 1;
+    store.setVault(legacyVault);
+
+    const legacyBody = '這是一封 V1 時代的對稱加密舊信。';
+    const legacyRef = '這是一段舊反思。';
+    const lOld = store.addLetter(
+      { title: '舊信', epigraph: '', deliver_at: '2026-01-01T00:00:00Z', paper: 'lined' },
+      encrypt(baseCreated.key, legacyBody)
+    );
+    store.writeReflection(lOld.id, encrypt(baseCreated.key, legacyRef));
+    wipe(baseCreated.key);
+
+    // (b) 透過 Session 首次解鎖 → 自動補上 X25519 公私鑰，且上鎖後仍可免密碼封存！
+    const session = new Session(store);
+    await session.unlockAsync('legacy-pass-1');
+    const upgradedVault = store.getVault();
+    assert.ok(upgradedVault.sealPublicKey, '首次解鎖應自動升級補上 sealPublicKey');
+    assert.ok(upgradedVault.sealedPrivateKey, '首次解鎖應自動升級補上 sealedPrivateKey');
+
+    // 上鎖（清除主金鑰，模擬剛打開 App 未輸入密碼的狀態）
+    session.lock();
+    assert.strictEqual(session.isUnlocked(), false);
+
+    // 免密碼封存一封新信！
+    const newBody = '免輸入密碼也能用 X25519 + AES-256-GCM 安心封存這封信！';
+    const sealedV2 = sealWithPublicKey(store.getVault().sealPublicKey, newBody);
+    assert.strictEqual(sealedV2.v, 2);
+    assert.strictEqual(sealedV2.alg, 'x25519-aes-256-gcm');
+    assert.ok(!JSON.stringify(sealedV2).includes('安心封存'), '密文中不可含明文');
+    const lNew = store.addLetter(
+      { title: '免密碼新信', epigraph: '', deliver_at: '2029-12-01T01:00:00Z', paper: 'washi' },
+      sealedV2
+    );
+
+    // 錯誤密碼 / 竄改密文都不能解開
+    const wrongKey = (await createVaultAsync('wrong-pass-99', '錯提示', { N: 2 ** 14, r: 8, p: 1 })).key;
+    assert.throws(() => unsealLetter(wrongKey, store.getVault(), sealedV2), WrongPassphraseError);
+    assert.throws(
+      () => unsealLetter(wrongKey, store.getVault(), { ...sealedV2, data: 'AAAA' }),
+      WrongPassphraseError
+    );
+    wipe(wrongKey);
+
+    // 正確密碼解鎖 → V1 舊信與 V2 免密碼新信都能完美解開！
+    const goodKey = await unlockAsync(store.getVault(), 'legacy-pass-1');
+    assert.strictEqual(unsealLetter(goodKey, store.getVault(), store.readSealed(lOld.id)), legacyBody);
+    assert.strictEqual(unsealLetter(goodKey, store.getVault(), store.readSealed(lNew.id)), newBody);
+
+    // (c) 更換主密碼：同時把 V1 舊信、V2 新信與反思全部安全轉換到新密碼＋新公私鑰
+    const oldVaultSnap = store.getVault();
+    const rotated = await createVaultAsync('brand-new-pass-2', '新提示', { N: 2 ** 14, r: 8, p: 1 });
+    assert.notStrictEqual(rotated.vault.sealPublicKey, oldVaultSnap.sealPublicKey, '換密碼應輪換新公私鑰');
+    store.reencryptAll(goodKey, rotated.key, rotated.vault, decrypt, encrypt, {
+      oldVault: oldVaultSnap,
+      unsealFn: unsealLetter,
+      sealFn: sealWithPublicKey,
+    });
+
+    // 舊金鑰不可再解開任何一封信
+    assert.throws(() => unsealLetter(goodKey, oldVaultSnap, store.readSealed(lOld.id)), WrongPassphraseError);
+    assert.throws(() => unsealLetter(goodKey, oldVaultSnap, store.readSealed(lNew.id)), WrongPassphraseError);
+
+    // 新金鑰能解開全部信件與反思
+    const freshVault = store.getVault();
+    assert.strictEqual(unsealLetter(rotated.key, freshVault, store.readSealed(lOld.id)), legacyBody);
+    assert.strictEqual(unsealLetter(rotated.key, freshVault, store.readSealed(lNew.id)), newBody);
+    assert.strictEqual(decrypt(rotated.key, store.readReflection(lOld.id)), legacyRef);
+
+    wipe(goodKey);
+    wipe(rotated.key);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+
+  console.log('v2 security, passwordless sealing, re-encryption & validation: all tests passed');
 }
 
 main().catch((err) => {
